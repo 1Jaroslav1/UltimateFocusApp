@@ -7,6 +7,7 @@
  * - 10-swatch color grid; swatches whose color is already used by another
  *   tag are greyed out and unselectable, except for the swatch matching the
  *   tag currently being edited (so editing without changing the color is OK).
+ * - "Block together" toggle: opts the tag into growing category breaks.
  * Save is disabled until both inputs are valid; Save and Cancel render as
  * standard DefaultModalAction rows beneath a thin divider.
  * Stateless content — caller supplies the existing Tag (null = create mode)
@@ -49,6 +50,7 @@ import com.ultimatefocus.app.domain.model.Tag
 import com.ultimatefocus.app.domain.model.TagColor
 import com.ultimatefocus.app.ui.components.DefaultAppModal
 import com.ultimatefocus.app.ui.components.DefaultModalAction
+import com.ultimatefocus.app.ui.components.MinimalToggle
 
 private const val NAME_CHAR_LIMIT = 24
 
@@ -56,11 +58,13 @@ private const val NAME_CHAR_LIMIT = 24
 fun TagEditorDialog(
     existing: Tag?,
     takenColors: Set<TagColor>,
-    onSave: (name: String, color: TagColor) -> Unit,
+    onSave: (name: String, color: TagColor, blockTogether: Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var selectedColor by remember { mutableStateOf(existing?.color) }
+
+    var blockTogether by remember { mutableStateOf(existing?.blockTogether ?: false) }
 
     val canSave = remember(name, selectedColor) {
         name.trim().isNotEmpty() && selectedColor != null
@@ -115,6 +119,28 @@ fun TagEditorDialog(
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "Block together", fontSize = 14.sp, color = Color.White)
+                    Text(
+                        text = "When a session ends with \"Exit app and block\", block every app " +
+                            "in this tag for 15 min, then 30, then 60 if you come back soon.",
+                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.7f),
+                    )
+                }
+                MinimalToggle(
+                    checked = blockTogether,
+                    onCheckedChange = { blockTogether = it },
+                    modifier = Modifier.testTag("tag_editor_block_together"),
+                )
+            }
         }
 
         HorizontalDivider(color = Color.White, thickness = 1.dp)
@@ -136,7 +162,7 @@ fun TagEditorDialog(
                 text = "Save",
                 onClick = {
                     val color = selectedColor ?: return@DefaultModalAction
-                    onSave(name.trim(), color)
+                    onSave(name.trim(), color, blockTogether)
                 },
                 enabled = canSave,
                 fillWidth = false,

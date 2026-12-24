@@ -17,6 +17,9 @@
  * label + countdown instead of stale data from the first entry. Clock is
  * injected via Hilt and provided to the Compose tree as a parameter.
  *
+ * Also hosts the Quick check flow; leaving the screen (onStop) resets it so
+ * its wait can't run in the background.
+ *
  * Covers: ULT-21, ULT-24, ULT-84
  */
 package com.ultimatefocus.app.ui.blocked
@@ -27,14 +30,17 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.lifecycleScope
 import com.ultimatefocus.app.domain.service.Clock
 import com.ultimatefocus.app.ui.theme.UltimateFocusTheme
+import com.ultimatefocus.app.util.AccessibilityPermission
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -42,6 +48,9 @@ class BlockedAppActivity : ComponentActivity() {
 
     @Inject
     lateinit var clock: Clock
+
+    private val quickCheckViewModel: QuickCheckViewModel by viewModels()
+    private var quickCheckBound = false
 
     private val extrasState: MutableStateFlow<BlockedAppExtras> =
         MutableStateFlow(BlockedAppExtras())
@@ -55,13 +64,30 @@ class BlockedAppActivity : ComponentActivity() {
                 override fun handleOnBackPressed() = finishToHome()
             },
         )
+        // A rotation keeps the ViewModel, and with it the wait already served.
+        quickCheckBound = savedInstanceState != null &&
+            quickCheckViewModel.state.value != QuickCheckUiState.Hidden
+        lifecycleScope.launch {
+            quickCheckViewModel.launched.collect { finish() }
+        }
         setContent {
             val extras by extrasState.asStateFlow().collectAsState()
+            val quickCheck by quickCheckViewModel.state.collectAsState()
             UltimateFocusTheme {
                 BlockedAppScreen(
                     extras = extras,
                     clock = clock,
                     onDismiss = ::finishToHome,
+                    quickCheck = {
+                        QuickCheckSection(
+                            state = quickCheck,
+                            appLabel = extras.appLabel,
+                            onBegin = quickCheckViewModel::begin,
+                            onReasonChange = quickCheckViewModel::onReasonChange,
+                            onConfirmReason = quickCheckViewModel::confirmReason,
+                            onOpen = quickCheckViewModel::open,
+                        )
+                    },
                 )
             }
         }
@@ -77,7 +103,28 @@ class BlockedAppActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        val previousPackage = extrasState.value.packageName
         extrasState.value = intent.readBlockedAppExtras()
+        // Already on screen for another app: onStart won't run again.
+        if (extrasState.value.packageName != previousPackage) bindQuickCheck()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!quickCheckBound) bindQuickCheck()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) quickCheckBound = false
+    }
+
+    private fun bindQuickCheck() {
+        quickCheckBound = true
+        quickCheckViewModel.bind(
+            packageName = extrasState.value.packageName,
+            accessibilityGranted = AccessibilityPermission.isGranted(this),
+        )
     }
 
     private fun finishToHome() {

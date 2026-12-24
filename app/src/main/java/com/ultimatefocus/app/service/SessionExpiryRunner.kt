@@ -12,7 +12,9 @@
  *  - GoHomeAndBlock         → SystemActions.goHome() + BlockedAppRepository
  *                             .blockForMillis() with the original session
  *                             duration label. Closes the loop into the
- *                             existing manual-block pipeline.
+ *                             existing manual-block pipeline. Also starts a
+ *                             growing break for the app's block-together
+ *                             tags (CategoryBreaks).
  *  - ShowReminderOnly       → Toast at expiry, then a recurring 5-minute
  *                             reminder loop showing accumulated time
  *                             ("You spent N min in <App>") until the user
@@ -40,6 +42,8 @@ import android.os.Looper
 import android.widget.Toast
 import com.ultimatefocus.app.domain.model.ActiveSession
 import com.ultimatefocus.app.domain.repository.BlockedAppRepository
+import com.ultimatefocus.app.domain.service.CategoryBreaks
+import com.ultimatefocus.app.domain.service.Clock
 import com.ultimatefocus.app.domain.service.SessionExpiryEffect
 import com.ultimatefocus.app.domain.service.SessionExpiryWatcher
 import com.ultimatefocus.app.domain.service.SessionTimerCoordinator
@@ -62,7 +66,9 @@ class SessionExpiryRunner @Inject constructor(
     private val watcher: SessionExpiryWatcher,
     private val coordinator: SessionTimerCoordinator,
     private val systemActions: SystemActions,
+    private val clock: Clock,
     private val blockedAppRepository: BlockedAppRepository,
+    private val categoryBreaks: CategoryBreaks,
 ) {
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -101,10 +107,23 @@ class SessionExpiryRunner @Inject constructor(
             }
             is SessionExpiryEffect.GoHomeAndBlock -> {
                 systemActions.goHome()
+                // The real start, not now − duration: expiry can fire late when
+                // the phone slept through it.
+                val startedEpochMs = coordinator.active.value
+                    ?.takeIf { it.packageName == effect.packageName }
+                    ?.startedEpochMs
+                    ?: (clock.now() - effect.blockDurationMinutes * 60_000L)
+                val breakMinutes = categoryBreaks.startFor(
+                    packageName = effect.packageName,
+                    sessionStartedEpochMs = startedEpochMs,
+                )
+                // The app itself stays blocked for whichever is longer, so its
+                // reminder never promises an earlier end than the category's.
+                val appMinutes = maxOf(effect.blockDurationMinutes, breakMinutes ?: 0)
                 blockedAppRepository.blockForMillis(
                     packageName = effect.packageName,
-                    durationMillis = effect.blockDurationMinutes.toLong() * 60_000L,
-                    label = "${effect.blockDurationMinutes}m",
+                    durationMillis = appMinutes * 60_000L,
+                    label = "${appMinutes}m",
                 )
                 coordinator.endSession()
             }

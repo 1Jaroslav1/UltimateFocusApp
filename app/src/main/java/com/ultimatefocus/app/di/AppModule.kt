@@ -4,8 +4,8 @@
  * - RepositoryModule: binds AppRepository + UserPreferencesSource + SystemActions
  *                     + BlockedAppRepository + BlockingScheduleRepository
  *                     + TagRepository + BlockedTagRepository + Clock + ZoneIdProvider
- * Database uses fallbackToDestructiveMigration because the app is pre-release
- * MVP — schema bumps (ULT-20 added blocked_apps, ULT-24 added blocking_schedules,
+ * Database migrates 6 → 7 in place; older versions fall back to
+ * fallbackToDestructiveMigration — earlier schema bumps (ULT-20 added blocked_apps, ULT-24 added blocking_schedules,
  * ULT-72/73 added tags + app_tags, ULT-75 added blocked_tags) wipe prior data.
  * Also binds AppUsageStatsRepository (UsageStatsManager-backed) so the
  * schedule editor can sort the app picker by weekly foreground usage.
@@ -24,6 +24,7 @@ import com.ultimatefocus.app.data.local.dao.BlockedAppDao
 import com.ultimatefocus.app.data.local.dao.BlockedTagDao
 import com.ultimatefocus.app.data.local.dao.BlockingScheduleDao
 import com.ultimatefocus.app.data.local.dao.FavoriteDao
+import com.ultimatefocus.app.data.local.dao.QuickCheckDao
 import com.ultimatefocus.app.data.local.dao.SessionTimerAppDao
 import com.ultimatefocus.app.data.local.dao.TagDao
 import com.ultimatefocus.app.data.preferences.UserPreferencesDataStore
@@ -33,6 +34,7 @@ import com.ultimatefocus.app.data.repository.AppUsageStatsRepositoryImpl
 import com.ultimatefocus.app.data.repository.BlockedAppRepositoryImpl
 import com.ultimatefocus.app.data.repository.BlockedTagRepositoryImpl
 import com.ultimatefocus.app.data.repository.BlockingScheduleRepositoryImpl
+import com.ultimatefocus.app.data.repository.QuickCheckRepositoryImpl
 import com.ultimatefocus.app.data.repository.SessionTimerRepositoryImpl
 import com.ultimatefocus.app.data.repository.TagRepositoryImpl
 import com.ultimatefocus.app.data.system.SystemActionsImpl
@@ -40,6 +42,7 @@ import com.ultimatefocus.app.domain.repository.AppUsageStatsRepository
 import com.ultimatefocus.app.domain.repository.BlockedAppRepository
 import com.ultimatefocus.app.domain.repository.BlockedTagRepository
 import com.ultimatefocus.app.domain.repository.BlockingScheduleRepository
+import com.ultimatefocus.app.domain.repository.QuickCheckRepository
 import com.ultimatefocus.app.domain.repository.SessionTimerRepository
 import com.ultimatefocus.app.domain.repository.TagRepository
 import com.ultimatefocus.app.domain.repository.UserPreferencesSource
@@ -66,6 +69,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, "minimalist_launcher.db")
+            .addMigrations(AppDatabase.MIGRATION_6_7)
             .fallbackToDestructiveMigration(dropAllTables = true)
             .build()
 
@@ -91,6 +95,9 @@ object DatabaseModule {
     @Provides
     fun provideSessionTimerAppDao(database: AppDatabase): SessionTimerAppDao =
         database.sessionTimerAppDao()
+
+    @Provides
+    fun provideQuickCheckDao(database: AppDatabase): QuickCheckDao = database.quickCheckDao()
 }
 
 @Module
@@ -138,6 +145,10 @@ abstract class RepositoryModule {
     abstract fun bindSessionTimerRepository(
         impl: SessionTimerRepositoryImpl,
     ): SessionTimerRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindQuickCheckRepository(impl: QuickCheckRepositoryImpl): QuickCheckRepository
 
     @Binds
     @Singleton

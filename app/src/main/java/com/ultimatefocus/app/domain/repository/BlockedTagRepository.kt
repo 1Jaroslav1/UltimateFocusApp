@@ -28,7 +28,11 @@ interface BlockedTagRepository {
 
     suspend fun isTagBlocked(tagId: Long): Boolean
 
+    /** Never shortens: an active block that already ends later is kept. */
     suspend fun blockTag(tagId: Long, duration: BlockDuration)
+
+    /** Same as [blockTag] for durations outside the BlockDuration presets. */
+    suspend fun blockTagForMillis(tagId: Long, durationMillis: Long, label: String)
 
     suspend fun pruneExpired()
 }

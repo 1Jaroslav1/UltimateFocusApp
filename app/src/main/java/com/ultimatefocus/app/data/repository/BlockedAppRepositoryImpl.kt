@@ -2,7 +2,7 @@
  * Room-backed implementation of BlockedAppRepository.
  * All "is active" decisions go through the injected Clock so tests can
  * advance time deterministically. Re-blocking an already-blocked app
- * upserts the row (extending the block) — matches the user's mental
+ * upserts the row (extending the block, never shortening it) — matches the user's mental
  * model better than refusing the second attempt.
  * Covers: ULT-20
  */
@@ -66,6 +66,8 @@ class BlockedAppRepositoryImpl @Inject constructor(
         label: String,
     ) {
         val now = clock.now()
+        val current = getBlock(packageName)
+        if (current != null && current.blockedUntilEpochMs >= now + durationMillis) return
         dao.upsert(
             BlockedAppEntity(
                 packageName = packageName,

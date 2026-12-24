@@ -37,7 +37,7 @@ class TagEditorDialogTest {
                 TagEditorDialog(
                     existing = null,
                     takenColors = emptySet(),
-                    onSave = { _, _ -> },
+                    onSave = { _, _, _ -> },
                     onDismiss = {},
                 )
             }
@@ -60,7 +60,7 @@ class TagEditorDialogTest {
                 TagEditorDialog(
                     existing = null,
                     takenColors = emptySet(),
-                    onSave = { name, color -> savedName = name; savedColor = color },
+                    onSave = { name, color, _ -> savedName = name; savedColor = color },
                     onDismiss = {},
                 )
             }
@@ -80,7 +80,7 @@ class TagEditorDialogTest {
                 TagEditorDialog(
                     existing = null,
                     takenColors = setOf(TagColor.STEEL_BLUE, TagColor.AMBER_GOLD),
-                    onSave = { _, _ -> },
+                    onSave = { _, _, _ -> },
                     onDismiss = {},
                 )
             }
@@ -104,7 +104,7 @@ class TagEditorDialogTest {
                 TagEditorDialog(
                     existing = existing,
                     takenColors = setOf(TagColor.STEEL_BLUE, TagColor.SAGE_GREEN),
-                    onSave = { _, _ -> },
+                    onSave = { _, _, _ -> },
                     onDismiss = {},
                 )
             }

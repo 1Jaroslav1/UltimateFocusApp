@@ -352,6 +352,11 @@ class CategorySeederTest {
             return Result.success(Unit)
         }
 
+        override suspend fun setBlockTogether(id: Long, enabled: Boolean): Result<Unit> =
+            Result.success(Unit)
+
+        override suspend fun recordBreak(id: Long, level: Int, endsEpochMs: Long) = Unit
+
         override suspend fun deleteTag(id: Long): Result<Unit> {
             tagsFlow.value = tagsFlow.value.filterNot { it.id == id }
             assignmentsFlow.value = assignmentsFlow.value.mapValues { (_, ids) -> ids - id }

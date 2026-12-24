@@ -65,6 +65,7 @@ import com.ultimatefocus.app.domain.model.HomeAlignment
 import com.ultimatefocus.app.ui.blocked.BlockedAppActivity
 import com.ultimatefocus.app.ui.components.AccessibilityPermissionPrompt
 import com.ultimatefocus.app.ui.components.AppContextMenuDialog
+import com.ultimatefocus.app.ui.components.QuickCheckMenuRow
 import com.ultimatefocus.app.ui.components.BlockDurationPickerDialog
 import com.ultimatefocus.app.ui.components.NotificationPermissionPrompt
 import com.ultimatefocus.app.ui.home.components.ClockWidget
@@ -226,6 +227,9 @@ fun HomeScreen(
                     context.startActivity(intent)
                 },
                 onDismiss = { showContextMenu = false },
+                quickCheckRow = { blocked ->
+                    QuickCheckMenuRow(selectedApp!!.packageName, blocked)
+                },
             )
         }
 

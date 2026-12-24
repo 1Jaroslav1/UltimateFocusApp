@@ -5,14 +5,17 @@
 
   typeWindowStateChanged fires whenever a new window is shown — the minimal
   event we need to learn the foreground package. feedbackGeneric + 100ms
-  notificationTimeout keep the system's dispatch latency low. No window-
-  content retrieval is needed; we only read event.packageName.
+  notificationTimeout keep the system's dispatch latency low.
+
+  Interactive-window retrieval lets the watchdog ask which apps are on
+  screen right now (including split screen and picture-in-picture) instead
+  of relying on events alone. Only window package names are read.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagDefault"
-    android:canRetrieveWindowContent="false"
+    android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"
+    android:canRetrieveWindowContent="true"
     android:description="@string/accessibility_service_description"
     android:notificationTimeout="100"
     android:summary="@string/accessibility_service_label" />

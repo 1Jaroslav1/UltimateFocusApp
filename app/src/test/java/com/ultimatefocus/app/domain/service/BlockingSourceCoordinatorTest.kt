@@ -16,6 +16,7 @@ import com.ultimatefocus.app.domain.model.TagColor
 import com.ultimatefocus.app.domain.repository.FakeBlockedAppRepository
 import com.ultimatefocus.app.domain.repository.FakeBlockedTagRepository
 import com.ultimatefocus.app.domain.repository.FakeBlockingScheduleRepository
+import com.ultimatefocus.app.domain.repository.FakeQuickCheckRepository
 import com.ultimatefocus.app.domain.repository.FakeTagRepository
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -36,6 +37,7 @@ class BlockingSourceCoordinatorTest {
     private lateinit var scheduleRepo: FakeBlockingScheduleRepository
     private lateinit var tagRepo: FakeTagRepository
     private lateinit var blockedTagRepo: FakeBlockedTagRepository
+    private val quickCheckRepo = FakeQuickCheckRepository()
     private lateinit var coordinator: BlockingSourceCoordinator
 
     private val zone: ZoneId = ZoneId.of("Europe/Warsaw")
@@ -56,6 +58,7 @@ class BlockingSourceCoordinatorTest {
             scheduleRepository = scheduleRepo,
             blockedTagRepository = blockedTagRepo,
             tagRepository = tagRepo,
+            quickCheckRepository = quickCheckRepo,
         )
     }
 
@@ -78,6 +81,19 @@ class BlockingSourceCoordinatorTest {
         coordinator.observeActivePackageNames().test {
             val active = awaitItem()
             assertEquals(setOf("com.manual", "com.scheduled"), active)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun quickCheckPass_liftsEnforcementButKeepsNotificationsSilenced() = runTest {
+        manualRepo.block("com.manual", BlockDuration.HOUR_1)
+        coordinator.observeActivePackageNames().test {
+            assertEquals(setOf("com.manual"), awaitItem())
+            quickCheckRepo.startPass("com.manual")
+            assertEquals(emptySet<String>(), awaitItem())
+            assertNull(coordinator.activeBlockInfo("com.manual"))
+            assertTrue(coordinator.isBlocked("com.manual"))
             cancelAndIgnoreRemainingEvents()
         }
     }

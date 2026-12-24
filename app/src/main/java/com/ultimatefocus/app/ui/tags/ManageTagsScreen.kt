@@ -168,9 +168,9 @@ fun ManageTagsScreen(
             TagEditorDialog(
                 existing = s.existing,
                 takenColors = state.takenColors,
-                onSave = { name, color ->
-                    if (s.existing == null) viewModel.createTag(name, color)
-                    else viewModel.updateTag(s.existing.id, name, color)
+                onSave = { name, color, blockTogether ->
+                    if (s.existing == null) viewModel.createTag(name, color, blockTogether)
+                    else viewModel.updateTag(s.existing.id, name, color, blockTogether)
                     dialogState = TagDialogState.Hidden
                 },
                 onDismiss = { dialogState = TagDialogState.Hidden },

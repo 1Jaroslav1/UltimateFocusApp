@@ -73,6 +73,14 @@ class BlockedTagRepositoryImplTest {
     }
 
     @Test
+    fun `re-blocking with a shorter duration keeps the later expiry`() = runTest {
+        repo.blockTag(7L, BlockDuration.DAY_1)
+        val expiry = dao.getByTag(7L)!!.blockedUntilEpochMs
+        repo.blockTagForMillis(7L, 15 * 60_000L, "15m")
+        assertEquals(expiry, dao.getByTag(7L)!!.blockedUntilEpochMs)
+    }
+
+    @Test
     fun `pruneExpired removes rows whose blockedUntilEpochMs is not greater than now`() = runTest {
         repo.blockTag(1L, BlockDuration.HOUR_1)
         repo.blockTag(2L, BlockDuration.DAY_7)

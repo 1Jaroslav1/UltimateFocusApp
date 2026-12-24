@@ -104,6 +104,21 @@ class TagRepositoryImpl @Inject constructor(
         return Result.success(Unit)
     }
 
+    override suspend fun setBlockTogether(id: Long, enabled: Boolean): Result<Unit> {
+        val existing = tagDao.getById(id) ?: return Result.failure(TagOperationError.TagNotFound)
+        if (existing.blockTogether == enabled) return Result.success(Unit)
+        if (isTagBlocked(id)) {
+            return Result.failure(TagOperationError.TagCurrentlyBlocked)
+        }
+        tagDao.update(existing.copy(blockTogether = enabled))
+        return Result.success(Unit)
+    }
+
+    override suspend fun recordBreak(id: Long, level: Int, endsEpochMs: Long) {
+        val existing = tagDao.getById(id) ?: return
+        tagDao.update(existing.copy(breakLevel = level, lastBreakEndEpochMs = endsEpochMs))
+    }
+
     override suspend fun deleteTag(id: Long): Result<Unit> {
         if (tagDao.getById(id) == null) {
             return Result.failure(TagOperationError.TagNotFound)
@@ -183,6 +198,13 @@ class TagRepositoryImpl @Inject constructor(
 
     private fun TagEntity.toDomain(): Tag? {
         val color = TagColor.fromHex(colorHex) ?: return null
-        return Tag(id = id, name = name, color = color)
+        return Tag(
+            id = id,
+            name = name,
+            color = color,
+            blockTogether = blockTogether,
+            breakLevel = breakLevel,
+            lastBreakEndEpochMs = lastBreakEndEpochMs,
+        )
     }
 }

@@ -13,6 +13,12 @@
  * SessionTimerRepository (ULT-77). Both sets are cached in memory so the
  * hot-path event handler avoids DB hits per window transition.
  *
+ * Events alone miss a quick reopen, a block that starts while the app is
+ * already open, and split-screen / picture-in-picture windows. A watchdog
+ * therefore re-checks the visible windows every WATCHDOG_INTERVAL_MS while
+ * the screen is on and something is blocked, and immediately whenever the
+ * blocked set changes.
+ *
  * Debounce + system-UI / own-package exclusion live in
  * BlockedAppForegroundHandler so they can be unit-tested without booting the
  * service lifecycle.
@@ -28,11 +34,17 @@
 package com.ultimatefocus.app.service
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
 import android.content.Intent
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.PowerManager
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import com.ultimatefocus.app.domain.model.ActiveBlockInfo
 import com.ultimatefocus.app.domain.model.SessionExpiryMode
+import com.ultimatefocus.app.domain.repository.QuickCheckRepository
 import com.ultimatefocus.app.domain.repository.SessionTimerRepository
 import com.ultimatefocus.app.domain.service.BlockedAppForegroundHandler
 import com.ultimatefocus.app.domain.service.BlockingSourceCoordinator
@@ -46,6 +58,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -70,10 +85,15 @@ class BlockedAppAccessibilityService : AccessibilityService() {
     @Inject
     lateinit var sessionTimerCoordinator: SessionTimerCoordinator
 
+    @Inject
+    lateinit var quickCheckRepository: QuickCheckRepository
+
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
+    private val activeBlocked = MutableStateFlow<Set<String>>(emptySet())
+
     @Volatile
-    private var activeBlocked: Set<String> = emptySet()
+    private var quickCheckPasses: Set<String> = emptySet()
 
     @Volatile
     private var reminderEnabled: Set<String> = emptySet()
@@ -86,9 +106,12 @@ class BlockedAppAccessibilityService : AccessibilityService() {
         Log.d(TAG, "connected")
         coordinator.observeActivePackageNames()
             .onEach {
-                activeBlocked = it
+                activeBlocked.value = it
                 Log.d(TAG, "activeBlocked updated: $it")
             }
+            .launchIn(scope)
+        quickCheckRepository.observeActivePackages()
+            .onEach { quickCheckPasses = it }
             .launchIn(scope)
         sessionTimerRepository.observeEnabledPackages()
             .onEach {
@@ -99,6 +122,7 @@ class BlockedAppAccessibilityService : AccessibilityService() {
         sessionTimerRepository.observeSettings()
             .onEach { defaultExpiryMode = it.expiryMode }
             .launchIn(scope)
+        startWatchdog()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -109,15 +133,16 @@ class BlockedAppAccessibilityService : AccessibilityService() {
         val decision = foregroundHandler.onForegroundPackage(
             packageName = pkg,
             nowMs = clock.now(),
-            activeBlocked = activeBlocked,
+            activeBlocked = activeBlocked.value,
             ownPackage = packageName,
             reminderEnabled = reminderEnabled,
-            sessionActiveFor = sessionActiveFor,
+            // A Quick check is already timed, so it needs no session.
+            sessionActiveFor = sessionActiveFor + quickCheckPasses,
         )
         when (decision) {
             is ForegroundAction.ShowBlocked -> {
                 Log.d(TAG, "redirecting blocked foreground pkg=$pkg")
-                scope.launch { showReminder(pkg) }
+                scope.launch { redirect(pkg, goHomeFirst = false) }
             }
             is ForegroundAction.RequireSessionDuration -> {
                 Log.d(TAG, "routing to duration picker pkg=$pkg")
@@ -134,8 +159,80 @@ class BlockedAppAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    private suspend fun showReminder(pkg: String) {
+    private fun startWatchdog() {
+        val powerManager = getSystemService(PowerManager::class.java)
+        scope.launch {
+            // collectLatest restarts the loop on every change, so a block that
+            // begins while its app is open is enforced at once.
+            activeBlocked.collectLatest { blocked ->
+                while (blocked.isNotEmpty()) {
+                    if (powerManager.isInteractive) {
+                        runCatching { checkVisibleWindows(blocked) }
+                            .onFailure { Log.w(TAG, "watchdog check failed", it) }
+                    }
+                    delay(WATCHDOG_INTERVAL_MS)
+                }
+            }
+        }
+    }
+
+    private fun checkVisibleWindows(blocked: Set<String>) {
+        val appWindows = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        val (pip, regular) = appWindows.partition { it.isInPictureInPictureMode }
+
+        val toEvict = foregroundHandler.findBlockedToEvict(
+            visiblePackages = regular.packageNames(),
+            nowMs = clock.now(),
+            activeBlocked = blocked,
+            ownPackage = packageName,
+        )
+        if (toEvict != null) {
+            Log.d(TAG, "watchdog evicting pkg=$toEvict")
+            // Launched separately so a blocked-set change can't cancel it midway.
+            scope.launch { redirect(toEvict, goHomeFirst = true) }
+        }
+
+        // A picture-in-picture window can't be closed from here, and redirecting
+        // every tick would lock the user out of the phone — so just stop playback.
+        pip.packageNames().filter { it in blocked }.forEach { pkg ->
+            scope.launch { if (coordinator.activeBlockInfo(pkg) != null) pauseMedia(pkg) }
+        }
+    }
+
+    private fun List<AccessibilityWindowInfo>.packageNames(): Set<String> =
+        mapNotNull { it.root?.packageName?.toString() }.toSet()
+
+    /**
+     * Pauses only [pkg]'s own playback. Needs notification-listener access;
+     * without it Android refuses the session list and this is a no-op.
+     */
+    private fun pauseMedia(pkg: String) {
+        runCatching {
+            getSystemService(MediaSessionManager::class.java)
+                .getActiveSessions(
+                    ComponentName(this, BlockedAppNotificationListenerService::class.java),
+                )
+                .filter { it.packageName == pkg }
+                .filter { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+                .forEach { it.transportControls.pause() }
+        }
+    }
+
+    /**
+     * [goHomeFirst] is for the watchdog: the plain redirect was missed or did
+     * not stick, and Home also dissolves a split-screen pair.
+     */
+    private suspend fun redirect(pkg: String, goHomeFirst: Boolean) {
         val info: ActiveBlockInfo = coordinator.activeBlockInfo(pkg) ?: return
+        pauseMedia(pkg)
+        if (goHomeFirst) {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            delay(HOME_SETTLE_MS)
+        }
+        showReminder(pkg, info)
+    }
+
+    private fun showReminder(pkg: String, info: ActiveBlockInfo) {
         val label = runCatching {
             val pm = packageManager
             pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
@@ -194,5 +291,7 @@ class BlockedAppAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "BlockedAppA11y"
+        private const val WATCHDOG_INTERVAL_MS = 1_000L
+        private const val HOME_SETTLE_MS = 300L
     }
 }

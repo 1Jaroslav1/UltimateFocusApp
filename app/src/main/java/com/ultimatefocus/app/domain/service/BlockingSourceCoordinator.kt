@@ -13,6 +13,10 @@
  * a named structured window; tag is a category-level fallback. Whichever
  * wins is what the BlockedAppActivity reminder screen surfaces.
  *
+ * A running Quick check pass lifts enforcement for its app: it leaves the
+ * active set and has no activeBlockInfo. isBlocked() deliberately ignores
+ * passes, so the app's notifications stay silent during one.
+ *
  * Covers: ULT-24, ULT-75
  */
 package com.ultimatefocus.app.domain.service
@@ -21,6 +25,7 @@ import com.ultimatefocus.app.domain.model.ActiveBlockInfo
 import com.ultimatefocus.app.domain.repository.BlockedAppRepository
 import com.ultimatefocus.app.domain.repository.BlockedTagRepository
 import com.ultimatefocus.app.domain.repository.BlockingScheduleRepository
+import com.ultimatefocus.app.domain.repository.QuickCheckRepository
 import com.ultimatefocus.app.domain.repository.TagRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -34,6 +39,7 @@ class BlockingSourceCoordinator @Inject constructor(
     private val scheduleRepository: BlockingScheduleRepository,
     private val blockedTagRepository: BlockedTagRepository,
     private val tagRepository: TagRepository,
+    private val quickCheckRepository: QuickCheckRepository,
 ) {
 
     fun observeActivePackageNames(): Flow<Set<String>> =
@@ -41,7 +47,10 @@ class BlockingSourceCoordinator @Inject constructor(
             manualRepository.observeActivePackageNames(),
             scheduleRepository.observeActivePackageNames(),
             blockedTagRepository.observeActiveBlockedPackagesByTags(),
-        ) { manual, scheduled, tagBlocked -> manual + scheduled + tagBlocked.keys }
+            quickCheckRepository.observeActivePackages(),
+        ) { manual, scheduled, tagBlocked, passes ->
+            manual + scheduled + tagBlocked.keys - passes
+        }
 
     suspend fun isBlocked(packageName: String): Boolean {
         if (manualRepository.isBlocked(packageName)) return true
@@ -52,9 +61,10 @@ class BlockingSourceCoordinator @Inject constructor(
     /**
      * Returns the active-block reason for [packageName], picking the
      * highest-priority source (Manual > Scheduled > Tag). Null if not
-     * currently blocked.
+     * currently blocked, or while a Quick check pass is running.
      */
     suspend fun activeBlockInfo(packageName: String): ActiveBlockInfo? {
+        if (quickCheckRepository.hasActivePass(packageName)) return null
         manualRepository.getBlock(packageName)?.let { manual ->
             return ActiveBlockInfo.Manual(
                 packageName = manual.packageName,

@@ -63,17 +63,21 @@ class ManageTagsViewModel @Inject constructor(
     private val _errors = MutableSharedFlow<TagOperationError>(extraBufferCapacity = 1)
     val errors = _errors.asSharedFlow()
 
-    fun createTag(name: String, color: TagColor) {
+    fun createTag(name: String, color: TagColor, blockTogether: Boolean = false) {
         viewModelScope.launch {
-            tagRepository.createTag(name, color).onFailure { err ->
+            tagRepository.createTag(name, color).mapCatching { tag ->
+                tagRepository.setBlockTogether(tag.id, blockTogether).getOrThrow()
+            }.onFailure { err ->
                 if (err is TagOperationError) _errors.tryEmit(err)
             }
         }
     }
 
-    fun updateTag(id: Long, name: String, color: TagColor) {
+    fun updateTag(id: Long, name: String, color: TagColor, blockTogether: Boolean) {
         viewModelScope.launch {
-            tagRepository.updateTag(id, name, color).onFailure { err ->
+            tagRepository.updateTag(id, name, color).mapCatching {
+                tagRepository.setBlockTogether(id, blockTogether).getOrThrow()
+            }.onFailure { err ->
                 if (err is TagOperationError) _errors.tryEmit(err)
             }
         }
