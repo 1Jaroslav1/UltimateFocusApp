@@ -8,6 +8,12 @@
  * Tracks a per-package debounce window so the same package doesn't re-fire
  * on every transient child window during dismissal.
  *
+ * The debounce alone would let a quick reopen through (no further window
+ * event arrives once the app is up), so the service's watchdog calls
+ * findBlockedToEvict periodically: a debounced app is re-checked, not
+ * forgotten. Events arrive on the main thread and watchdog ticks on a
+ * background one, hence @Synchronized.
+ *
  * Factored out of the AccessibilityService so the decision rule is
  * unit-testable without booting the system-bound service lifecycle.
  *
@@ -33,6 +39,7 @@ class BlockedAppForegroundHandler @Inject constructor() {
 
     private val lastFiredAt: MutableMap<String, Long> = mutableMapOf()
 
+    @Synchronized
     fun onForegroundPackage(
         packageName: String?,
         nowMs: Long,
@@ -64,8 +71,31 @@ class BlockedAppForegroundHandler @Inject constructor() {
         }
     }
 
+    /**
+     * Watchdog entry point: the first of [visiblePackages] that is blocked
+     * and due for a redirect, or null. Never triggers the session picker —
+     * a finished session must not interrupt an app the user is already in.
+     */
+    fun findBlockedToEvict(
+        visiblePackages: Collection<String>,
+        nowMs: Long,
+        activeBlocked: Set<String>,
+        ownPackage: String,
+    ): String? = visiblePackages.firstOrNull { pkg ->
+        onForegroundPackage(
+            packageName = pkg,
+            nowMs = nowMs,
+            activeBlocked = activeBlocked,
+            ownPackage = ownPackage,
+            debounceMs = WATCHDOG_DEBOUNCE_MS,
+        ) is ForegroundAction.ShowBlocked
+    }
+
     companion object {
         const val DEFAULT_DEBOUNCE_MS: Long = 1_500L
+
+        /** Long enough for a redirect in flight to land before retrying. */
+        const val WATCHDOG_DEBOUNCE_MS: Long = 1_200L
 
         // Excluded: the core system UI, keyboard, and telephony/system dialer
         // surfaces users should never be blocked from reaching.

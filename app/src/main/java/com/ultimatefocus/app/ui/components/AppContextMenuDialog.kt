@@ -53,6 +53,8 @@ fun AppContextMenuDialog(
     onSelectMultiple: (AppInfo) -> Unit = {},
     onAppInfo: (AppInfo) -> Unit,
     onDismiss: () -> Unit,
+    /** Extra row beneath the block row; receives whether the app is blocked. */
+    quickCheckRow: @Composable (isBlocked: Boolean) -> Unit = {},
 ) {
     val favoriteInteraction = remember { MutableInteractionSource() }
     val blockInteraction = remember { MutableInteractionSource() }
@@ -164,6 +166,8 @@ fun AppContextMenuDialog(
                             )
                         }
                     }
+
+                    quickCheckRow(isBlocked)
 
                     TextButton(
                         onClick = {

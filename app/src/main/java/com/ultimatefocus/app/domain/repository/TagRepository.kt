@@ -51,6 +51,12 @@ interface TagRepository {
 
     suspend fun updateTag(id: Long, name: String, color: TagColor): Result<Unit>
 
+    /** Refused while the tag is blocked, like every other edit. */
+    suspend fun setBlockTogether(id: Long, enabled: Boolean): Result<Unit>
+
+    /** Remembers the break just started so the next one can grow. */
+    suspend fun recordBreak(id: Long, level: Int, endsEpochMs: Long)
+
     suspend fun deleteTag(id: Long): Result<Unit>
 
     suspend fun assignTag(packageName: String, tagId: Long): Result<Unit>

@@ -2,7 +2,8 @@
  * Compose tests for BlockedAppScreen.
  * Verifies required UI elements render correctly and — crucially — that
  * NO "Unblock" / "Override" / "Skip" / "Cancel block" affordance appears.
- * This enforces the ULT-21 AC that blocks have no escape hatch.
+ * This enforces the ULT-21 AC that a block itself can't be ended early; the
+ * rationed Quick check is supplied separately and only pauses it.
  *
  * ULT-84: also exercises the re-entry case — when the activity is
  * reused via onNewIntent for a different blocked app, the screen must

@@ -58,6 +58,23 @@ class BlockedAppForegroundHandlerTest {
     }
 
     @Test
+    fun quickReopenIgnoredByEvent_isEvictedByWatchdog() {
+        handler.onForegroundPackage("com.blocked.app", 1_000L, activeBlocked, ownPackage)
+        // Reopened within the event debounce: no redirect, and no more events.
+        handler.onForegroundPackage("com.blocked.app", 1_900L, activeBlocked, ownPackage)
+
+        val visible = listOf("com.free.app", "com.blocked.app")
+        assertEquals(
+            null,
+            handler.findBlockedToEvict(visible, 2_000L, activeBlocked, ownPackage),
+        )
+        assertEquals(
+            "com.blocked.app",
+            handler.findBlockedToEvict(visible, 2_200L, activeBlocked, ownPackage),
+        )
+    }
+
+    @Test
     fun unblockedPackage_returnsIgnore() {
         val action = handler.onForegroundPackage(
             packageName = "com.free.app",

@@ -58,12 +58,16 @@ class FakeBlockedTagRepository(
     override suspend fun isTagBlocked(tagId: Long): Boolean = getActive(tagId) != null
 
     override suspend fun blockTag(tagId: Long, duration: BlockDuration) {
+        blockTagForMillis(tagId, duration.millis, duration.label)
+    }
+
+    override suspend fun blockTagForMillis(tagId: Long, durationMillis: Long, label: String) {
         val now = clock.now()
         _blocks.value = _blocks.value + (tagId to BlockedTag(
             tagId = tagId,
-            blockedUntilEpochMs = now + duration.millis,
+            blockedUntilEpochMs = now + durationMillis,
             blockedSinceEpochMs = now,
-            durationLabel = duration.label,
+            durationLabel = label,
         ))
     }
 

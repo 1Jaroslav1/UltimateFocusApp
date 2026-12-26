@@ -63,6 +63,19 @@ class FakeTagRepository : TagRepository {
         return Result.success(Unit)
     }
 
+    override suspend fun setBlockTogether(id: Long, enabled: Boolean): Result<Unit> {
+        _tags.value = _tags.value.map {
+            if (it.id == id) it.copy(blockTogether = enabled) else it
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun recordBreak(id: Long, level: Int, endsEpochMs: Long) {
+        _tags.value = _tags.value.map {
+            if (it.id == id) it.copy(breakLevel = level, lastBreakEndEpochMs = endsEpochMs) else it
+        }
+    }
+
     override suspend fun deleteTag(id: Long): Result<Unit> {
         _tags.value = _tags.value.filterNot { it.id == id }
         _assignments.value = _assignments.value.mapValues { (_, ids) -> ids - id }

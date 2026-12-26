@@ -53,6 +53,7 @@ import com.ultimatefocus.app.domain.model.ShortcutTarget
 import com.ultimatefocus.app.domain.repository.BlockedAppRepository
 import com.ultimatefocus.app.domain.repository.BlockedTagRepository
 import com.ultimatefocus.app.domain.repository.BlockingScheduleRepository
+import com.ultimatefocus.app.domain.repository.QuickCheckRepository
 import com.ultimatefocus.app.domain.repository.SessionTimerRepository
 import com.ultimatefocus.app.domain.repository.TagRepository
 import com.ultimatefocus.app.domain.service.BlockingSourceCoordinator
@@ -82,6 +83,7 @@ class AppRepositoryImpl @Inject constructor(
     private val clock: Clock,
     private val sessionTimerRepository: SessionTimerRepository,
     private val sessionTimerCoordinator: SessionTimerCoordinator,
+    private val quickCheckRepository: QuickCheckRepository,
 ) : AppRepository {
 
     private val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
@@ -301,9 +303,11 @@ class AppRepositoryImpl @Inject constructor(
         // route the user to the duration picker instead of launching. The
         // picker calls launchApp again after the session is started;
         // isSessionActiveFor short-circuits this branch on that second
-        // call so the launch proceeds.
+        // call so the launch proceeds. A Quick check is already timed, so
+        // it skips the picker too.
         if (
             !sessionTimerCoordinator.isSessionActiveFor(appInfo.packageName) &&
+            !quickCheckRepository.hasActivePass(appInfo.packageName) &&
             sessionTimerRepository.isReminderActiveFor(appInfo.packageName)
         ) {
             // Read the freshest default mode here (suspending into DataStore)

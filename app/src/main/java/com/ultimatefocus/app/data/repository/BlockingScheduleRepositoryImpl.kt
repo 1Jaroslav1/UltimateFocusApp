@@ -57,7 +57,7 @@ class BlockingScheduleRepositoryImpl @Inject constructor(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeActivePackageNames(): Flow<Set<String>> =
-        flow { while (true) { emit(Unit); delay(TICK_MILLIS.milliseconds) } }
+        minuteTicker()
             .flatMapLatest {
                 dao.observeAll().map { rows ->
                     val now = clock.now()
@@ -72,7 +72,7 @@ class BlockingScheduleRepositoryImpl @Inject constructor(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeActiveWindowEndByPackage(): Flow<Map<String, Long>> =
-        flow { while (true) { emit(Unit); delay(TICK_MILLIS.milliseconds) } }
+        minuteTicker()
             .flatMapLatest {
                 dao.observeAll().map { rows ->
                     val now = clock.now()
@@ -167,6 +167,14 @@ class BlockingScheduleRepositoryImpl @Inject constructor(
                 }
             }
             .minByOrNull { it.windowEndEpochMs }
+    }
+
+    /** Ticks on wall-clock minute boundaries so a window starts and ends on time. */
+    private fun minuteTicker(): Flow<Unit> = flow {
+        while (true) {
+            emit(Unit)
+            delay((TICK_MILLIS - clock.now() % TICK_MILLIS).milliseconds)
+        }
     }
 
     private fun validate(draft: BlockingScheduleDraft) {

@@ -4,7 +4,7 @@
  * expired rows drop out of observers without an unrelated DB write to
  * invalidate the Flow. All "is active" decisions go through the injected
  * Clock so tests can advance time deterministically. Re-blocking upserts
- * (extends the duration if longer; mirrors BlockedAppRepository's UX).
+ * but never shortens an active block (mirrors BlockedAppRepository).
  * Covers: ULT-75
  */
 package com.ultimatefocus.app.data.repository
@@ -57,13 +57,19 @@ class BlockedTagRepositoryImpl @Inject constructor(
     override suspend fun isTagBlocked(tagId: Long): Boolean = getActive(tagId) != null
 
     override suspend fun blockTag(tagId: Long, duration: BlockDuration) {
+        blockTagForMillis(tagId, duration.millis, duration.label)
+    }
+
+    override suspend fun blockTagForMillis(tagId: Long, durationMillis: Long, label: String) {
         val now = clock.now()
+        val current = getActive(tagId)
+        if (current != null && current.blockedUntilEpochMs >= now + durationMillis) return
         dao.upsert(
             BlockedTagEntity(
                 tagId = tagId,
-                blockedUntilEpochMs = now + duration.millis,
+                blockedUntilEpochMs = now + durationMillis,
                 blockedSinceEpochMs = now,
-                durationLabel = duration.label,
+                durationLabel = label,
             ),
         )
     }

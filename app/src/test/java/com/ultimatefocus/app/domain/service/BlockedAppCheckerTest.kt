@@ -16,6 +16,7 @@ import com.ultimatefocus.app.domain.model.TagColor
 import com.ultimatefocus.app.domain.repository.FakeBlockedAppRepository
 import com.ultimatefocus.app.domain.repository.FakeBlockedTagRepository
 import com.ultimatefocus.app.domain.repository.FakeBlockingScheduleRepository
+import com.ultimatefocus.app.domain.repository.FakeQuickCheckRepository
 import com.ultimatefocus.app.domain.repository.FakeTagRepository
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertFalse
@@ -51,6 +52,7 @@ class BlockedAppCheckerTest {
             scheduleRepository = scheduleRepo,
             blockedTagRepository = tagBlockRepo,
             tagRepository = tagRepo,
+            quickCheckRepository = FakeQuickCheckRepository(),
         )
         checker = BlockedAppChecker(coordinator)
     }

@@ -1,8 +1,9 @@
 /**
  * Full-screen reminder shown when the user taps a blocked app. Renders the
  * app label, a commitment-reinforcing message, a live-updating remaining
- * time, and a single "Return home" button — no unblock / override / skip
- * affordance. Auto-dismisses when the block expires.
+ * time, a "Return home" button and, beneath it, the rationed Quick check —
+ * there is still no way to end the block itself. Auto-dismisses when the
+ * block expires.
  *
  * If the block came from a recurring schedule (ULT-24) the schedule's name
  * is shown instead of the manual-block "for {duration}" copy.
@@ -33,6 +34,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,6 +59,7 @@ fun BlockedAppScreen(
     extras: BlockedAppExtras,
     clock: Clock,
     onDismiss: () -> Unit,
+    quickCheck: @Composable () -> Unit = {},
 ) {
     val countdown by rememberBlockedCountdown(extras.blockedUntilEpochMs, clock)
 
@@ -75,6 +79,7 @@ fun BlockedAppScreen(
         unblockDateTimeLabel = unblockLabel,
         scheduleName = extras.scheduleName,
         onDismiss = onDismiss,
+        quickCheck = quickCheck,
     )
 }
 
@@ -85,6 +90,7 @@ fun BlockedAppContent(
     unblockDateTimeLabel: String,
     scheduleName: String = "",
     onDismiss: () -> Unit,
+    quickCheck: @Composable () -> Unit = {},
 ) {
     Box(
         modifier = Modifier
@@ -98,7 +104,9 @@ fun BlockedAppContent(
         Column(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
         ) {
             Text(
                 text = "🔒 $appLabel",
@@ -168,6 +176,8 @@ fun BlockedAppContent(
                     color = Color.White,
                 )
             }
+
+            quickCheck()
         }
     }
 }
