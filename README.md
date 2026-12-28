@@ -23,12 +23,20 @@ A minimalist, text-only Android launcher that helps you use your phone on purpos
 - **Quick check:** a rationed way through a block when something is important. You give a reason, wait 30 seconds (2 minutes for the second pass), and get 5 minutes. There are two passes a day across all apps, resetting at 05:00, and individual apps can be excluded.
 
 ### In-app time reminder
-Choose how long you want to spend in an app before it opens (1 to 240 minutes). You get a warning one minute before the end, and then one of these happens:
+Choose how long you want to spend in an app before it opens (1 to 240 minutes). Each app keeps its own minutes:
+
+- The timer runs only while the app is on screen. It pauses when you leave the app or turn the screen off, and continues when you return.
+- You can choose new minutes only after a real break: as long as the session you picked, and at least 15 minutes. Opening another app does not reset anything.
+- Timers are saved, so restarting the launcher or the phone does not clear them.
+
+You get a warning one minute before the end, and then one of these happens:
 
 - **Mindful extension delay:** a full-screen countdown before you can extend
-- **Exit app:** return to the home screen
-- **Exit app and block:** also block the app for the length of the session
-- **Only reminder:** show a reminder and leave the app open
+- **Exit app:** return to the home screen and keep the app closed until the break is over
+- **Exit app and block:** the same, and also block its "Block together" tags (see below)
+- **Only reminder** (default): show a reminder and leave the app open
+
+The first and last options let you choose new minutes without a break.
 
 With "Block together" enabled on a tag, *Exit app and block* also blocks the rest of the tag: 15 minutes at first, then 30, then 60 if you keep coming back within an hour.
 
@@ -40,7 +48,7 @@ UltimateFocus does not request internet access. The special access below is gran
 
 | Access | Used for |
 | --- | --- |
-| Accessibility service | Detecting which app is on screen so blocks apply everywhere, not only from the launcher |
+| Accessibility service | Detecting which app is on screen so blocks apply everywhere, not only from the launcher, and session timers pause when you leave an app |
 | Notification access | Silencing notifications from blocked apps |
 | Usage access | Sorting apps by how much you use them |
 | Device admin (screen lock only) | Two-finger double-tap to lock |
