@@ -4,6 +4,7 @@
  *
  * Also starts process-lifetime observers that the system services do not
  * own:
+ *  - SessionKeeper — loads saved timed sessions and keeps them saved.
  *  - SessionWarningPresenter (ULT-80) — surfaces the 1-minute pre-end
  *    Toast warning regardless of which app is in the foreground.
  *  - SessionExpiryRunner (ULT-81) — dispatches the configured behavior
@@ -19,12 +20,16 @@ package com.ultimatefocus.app
 
 import android.app.Application
 import com.ultimatefocus.app.service.SessionExpiryRunner
+import com.ultimatefocus.app.service.SessionKeeper
 import com.ultimatefocus.app.service.SessionWarningPresenter
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
 @HiltAndroidApp
 class UltimateFocusApp : Application() {
+
+    @Inject
+    lateinit var sessionKeeper: SessionKeeper
 
     @Inject
     lateinit var sessionWarningPresenter: SessionWarningPresenter
@@ -34,6 +39,7 @@ class UltimateFocusApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        sessionKeeper.start()
         sessionWarningPresenter.start()
         sessionExpiryRunner.start()
     }

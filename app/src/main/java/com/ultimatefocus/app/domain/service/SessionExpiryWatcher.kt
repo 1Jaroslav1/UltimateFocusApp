@@ -1,6 +1,6 @@
 /**
- * Watches the active session's clock and emits exactly one
- * SessionExpiryEffect when the session reaches zero. BlockedAppAccessibility-
+ * Watches every session's clock and emits exactly one
+ * SessionExpiryEffect when a session reaches zero. BlockedAppAccessibility-
  * Service consumes the events and invokes the actual Android side effects
  * (goHome, block, start the overlay activity, post a notification) — the
  * AccessibilityService context is used so background activity launches
@@ -20,7 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.transform
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.time.Duration.Companion.milliseconds
@@ -31,30 +31,27 @@ class SessionExpiryWatcher @Inject constructor(
     private val clock: Clock,
 ) {
 
-    private var lastDispatchedKey: ExpiryKey? = null
+    private val dispatched = mutableSetOf<ExpiryKey>()
 
     private data class ExpiryKey(val packageName: String, val startedEpochMs: Long)
 
     fun expiryEffects(tickIntervalMs: Long = DEFAULT_TICK_MS): Flow<SessionExpiryEffect> {
         val ticker = ticker(tickIntervalMs)
-        return combine(coordinator.active, ticker) { session, _ -> session }
-            .mapNotNull { session -> emitIfExpired(session) }
+        return combine(coordinator.sessions, ticker) { sessions, _ -> sessions.values }
+            .transform { sessions -> newlyExpired(sessions).forEach { emit(it) } }
     }
 
-    private fun emitIfExpired(session: ActiveSession?): SessionExpiryEffect? {
-        if (session == null) {
-            // Session ended (or watcher started before any session) — release
-            // the latch so the next session is eligible.
-            lastDispatchedKey = null
-            return null
-        }
-        val remaining = session.endsEpochMs - clock.now()
-        if (remaining > 0L) return null
-        val key = ExpiryKey(session.packageName, session.startedEpochMs)
-        if (key == lastDispatchedKey) return null
-        lastDispatchedKey = key
-        return SessionExpiryDispatcher.effectFor(session)
+    // Paused sessions count too: the user can leave in the same second the
+    // time runs out, and that must not skip the session-end behavior.
+    private fun newlyExpired(sessions: Collection<ActiveSession>): List<SessionExpiryEffect> {
+        dispatched.retainAll(sessions.map { it.key() }.toSet())
+        val now = clock.now()
+        return sessions
+            .filter { it.remainingMsAt(now) == 0L && dispatched.add(it.key()) }
+            .map(SessionExpiryDispatcher::effectFor)
     }
+
+    private fun ActiveSession.key() = ExpiryKey(packageName, startedEpochMs)
 
     private fun ticker(intervalMs: Long): Flow<Unit> = flow {
         while (true) {

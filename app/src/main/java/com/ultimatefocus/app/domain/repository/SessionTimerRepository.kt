@@ -18,6 +18,8 @@ package com.ultimatefocus.app.domain.repository
 import com.ultimatefocus.app.domain.model.InAppReminderSettings
 import com.ultimatefocus.app.domain.model.SessionExpiryMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 interface SessionTimerRepository {
     fun observeSettings(): Flow<InAppReminderSettings>
@@ -27,6 +29,13 @@ interface SessionTimerRepository {
     suspend fun updateExpiryMode(mode: SessionExpiryMode)
 
     fun observeEnabledPackages(): Flow<Set<String>>
+
+    /** Apps that ask for minutes right now: none while the master toggle is off. */
+    fun observeActivePackages(): Flow<Set<String>> =
+        combine(observeSettings(), observeEnabledPackages()) { settings, packages ->
+            if (settings.masterEnabled) packages else emptySet()
+        }.distinctUntilChanged()
+
     suspend fun isReminderActiveFor(packageName: String): Boolean
     suspend fun setEnabled(packageName: String, enabled: Boolean)
 }

@@ -7,11 +7,10 @@
  * - MINDFUL_EXTENSION_DELAY: shows a fullscreen overlay with a forced
  *   countdown before the user is allowed to extend. Friction discourages
  *   reflexive extensions.
- * - EXIT_APP: closes the app and returns the user to the home screen.
- * - EXIT_AND_BLOCK: closes the app AND uses the existing manual-block
- *   pipeline (BlockedAppRepository) to block it for the same duration the
- *   user originally selected, so the existing AccessibilityService gate
- *   handles re-entry attempts.
+ * - EXIT_APP: closes the app and keeps it closed, through the manual-block
+ *   pipeline (BlockedAppRepository), until the session's break is over.
+ * - EXIT_AND_BLOCK: the same, and also blocks the app's block-together tags
+ *   (CategoryBreaks).
  * - ONLY_REMINDER: surfaces a notification but takes no automatic action.
  *
  * Covers: ULT-76, ULT-81

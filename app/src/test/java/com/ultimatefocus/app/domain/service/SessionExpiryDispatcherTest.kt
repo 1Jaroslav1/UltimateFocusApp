@@ -2,9 +2,8 @@
  * Unit tests for SessionExpiryDispatcher — the pure mapping from a
  * session's chosen expiry mode to the concrete SessionExpiryEffect.
  * Each enum branch maps to exactly one effect type with the right
- * payload (in particular EXIT_AND_BLOCK preserves the original session
- * duration so the auto-block lasts the same amount of time the user
- * spent in the app, per AC).
+ * payload (in particular both exit modes keep the app closed for as long as
+ * the session, but at least 15 minutes).
  *
  * Covers: ULT-81
  */
@@ -39,15 +38,16 @@ class SessionExpiryDispatcherTest {
     fun exitApp_mapsToGoHomeOnly() {
         val effect = SessionExpiryDispatcher.effectFor(session(SessionExpiryMode.EXIT_APP))
         assertTrue(effect is SessionExpiryEffect.GoHomeOnly)
+        assertEquals(15, (effect as SessionExpiryEffect.GoHomeOnly).blockDurationMinutes)
     }
 
     @Test
     fun exitAndBlock_mapsToGoHomeAndBlockWithOriginalDuration() {
         val effect = SessionExpiryDispatcher.effectFor(
-            session(SessionExpiryMode.EXIT_AND_BLOCK, durationMinutes = 12),
+            session(SessionExpiryMode.EXIT_AND_BLOCK, durationMinutes = 25),
         )
         assertTrue(effect is SessionExpiryEffect.GoHomeAndBlock)
-        assertEquals(12, (effect as SessionExpiryEffect.GoHomeAndBlock).blockDurationMinutes)
+        assertEquals(25, (effect as SessionExpiryEffect.GoHomeAndBlock).blockDurationMinutes)
     }
 
     @Test

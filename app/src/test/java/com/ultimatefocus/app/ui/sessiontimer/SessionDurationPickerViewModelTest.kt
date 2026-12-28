@@ -112,8 +112,8 @@ class SessionDurationPickerViewModelTest {
     fun confirmPreset_recordsExpiryModeOnSession() = runTest {
         viewModel.onSelectExpiryMode(SessionExpiryMode.EXIT_AND_BLOCK)
         viewModel.confirmPreset(10)
-        assertEquals(SessionExpiryMode.EXIT_AND_BLOCK, coordinator.active.value!!.expiryMode)
-        assertEquals(10, coordinator.active.value!!.durationMinutes)
+        assertEquals(SessionExpiryMode.EXIT_AND_BLOCK, coordinator.sessionFor("com.alpha")!!.expiryMode)
+        assertEquals(10, coordinator.sessionFor("com.alpha")!!.durationMinutes)
     }
 
     @Test
@@ -126,7 +126,7 @@ class SessionDurationPickerViewModelTest {
             )
             cancelAndIgnoreRemainingEvents()
         }
-        assertNull(coordinator.active.value)
+        assertNull(coordinator.sessionFor("com.alpha"))
     }
 
     @Test
@@ -164,7 +164,7 @@ class SessionDurationPickerViewModelTest {
     fun confirmCustom_doesNothingWhenInvalid() = runTest {
         viewModel.onCustomMinutesChange("0")
         viewModel.confirmCustom()
-        assertNull(coordinator.active.value)
+        assertNull(coordinator.sessionFor("com.alpha"))
     }
 
     @Test
@@ -175,7 +175,7 @@ class SessionDurationPickerViewModelTest {
             assertTrue(awaitItem() is SessionDurationPickerViewModel.Event.LaunchTarget)
             cancelAndIgnoreRemainingEvents()
         }
-        assertEquals(42, coordinator.active.value!!.durationMinutes)
+        assertEquals(42, coordinator.sessionFor("com.alpha")!!.durationMinutes)
     }
 
     // ── Border cases ─────────────────────────────────────────────────────────
@@ -225,8 +225,8 @@ class SessionDurationPickerViewModelTest {
         // change to selectedMode after startSession does not retroactively
         // alter the active session's mode.
         viewModel.confirmPreset(5)
-        val recorded = coordinator.active.value!!.expiryMode
+        val recorded = coordinator.sessionFor("com.alpha")!!.expiryMode
         viewModel.onSelectExpiryMode(SessionExpiryMode.MINDFUL_EXTENSION_DELAY)
-        assertEquals(recorded, coordinator.active.value!!.expiryMode)
+        assertEquals(recorded, coordinator.sessionFor("com.alpha")!!.expiryMode)
     }
 }

@@ -1,6 +1,7 @@
 /**
  * Subscribes to SessionWarningController.warningEvents() and surfaces each
  * event as a Toast with the documented copy ("1 minute left in [App]").
+ * Also tells the user how much is left when they return to a paused session.
  *
  * Lives in the Application's Hilt-scoped singleton graph so the
  * subscription is process-lifetime: warnings fire whether the launcher
@@ -20,6 +21,8 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
+import com.ultimatefocus.app.domain.service.Clock
+import com.ultimatefocus.app.domain.service.SessionTimerCoordinator
 import com.ultimatefocus.app.domain.service.SessionWarningController
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +37,8 @@ import javax.inject.Singleton
 class SessionWarningPresenter @Inject constructor(
     @ApplicationContext private val context: Context,
     private val controller: SessionWarningController,
+    private val coordinator: SessionTimerCoordinator,
+    private val clock: Clock,
 ) {
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -42,12 +47,18 @@ class SessionWarningPresenter @Inject constructor(
     fun start() {
         controller.warningEvents()
             .onEach { event ->
-                val target = event.appLabel.ifBlank { "this app" }
-                val text = "1 minute left in $target"
-                mainHandler.post {
-                    Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
-                }
+                showToast("1 minute left in ${event.appLabel.ifBlank { "this app" }}")
             }
             .launchIn(scope)
+        coordinator.returns
+            .onEach { session ->
+                val minutes = (session.remainingMsAt(clock.now()) + 59_999L) / 60_000L
+                showToast("$minutes min left in ${session.appLabel.ifBlank { "this app" }}")
+            }
+            .launchIn(scope)
+    }
+
+    private fun showToast(text: String) {
+        mainHandler.post { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() }
     }
 }

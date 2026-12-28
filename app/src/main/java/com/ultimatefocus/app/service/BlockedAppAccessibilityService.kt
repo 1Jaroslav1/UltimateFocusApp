@@ -19,6 +19,9 @@
  * the screen is on and something is blocked, and immediately whenever the
  * blocked set changes.
  *
+ * A second loop tells SessionTimerCoordinator which apps are on screen, so a
+ * session's clock pauses when the user leaves the app or the screen goes off.
+ *
  * Debounce + system-UI / own-package exclusion live in
  * BlockedAppForegroundHandler so they can be unit-tested without booting the
  * service lifecycle.
@@ -34,14 +37,18 @@
 package com.ultimatefocus.app.service
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.PowerManager
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.core.content.ContextCompat
 import com.ultimatefocus.app.domain.model.ActiveBlockInfo
 import com.ultimatefocus.app.domain.model.SessionExpiryMode
 import com.ultimatefocus.app.domain.repository.QuickCheckRepository
@@ -61,8 +68,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -101,6 +110,15 @@ class BlockedAppAccessibilityService : AccessibilityService() {
     @Volatile
     private var defaultExpiryMode: SessionExpiryMode = SessionExpiryMode.ONLY_REMINDER
 
+    // The phone can fall asleep before the next tick, which would then count
+    // the whole sleep as time in the app.
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            sessionTimerCoordinator.pauseAll()
+        }
+    }
+    private var screenOffRegistered = false
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         Log.d(TAG, "connected")
@@ -113,23 +131,28 @@ class BlockedAppAccessibilityService : AccessibilityService() {
         quickCheckRepository.observeActivePackages()
             .onEach { quickCheckPasses = it }
             .launchIn(scope)
-        sessionTimerRepository.observeEnabledPackages()
-            .onEach {
+        scope.launch {
+            // Until saved sessions are loaded every app would look unstarted.
+            sessionTimerCoordinator.awaitRestored()
+            sessionTimerRepository.observeActivePackages().collect {
                 reminderEnabled = it
                 Log.d(TAG, "reminderEnabled updated: $it")
             }
-            .launchIn(scope)
+        }
         sessionTimerRepository.observeSettings()
             .onEach { defaultExpiryMode = it.expiryMode }
             .launchIn(scope)
         startWatchdog()
+        startSessionClock()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        val pkg = event?.packageName?.toString() ?: return
-        val sessionActiveFor = sessionTimerCoordinator.active.value
-            ?.takeIf { it.packageName == pkg && clock.now() < it.endsEpochMs }
-            ?.let { setOf(it.packageName) } ?: emptySet()
+        event?.packageName?.toString()?.let(::handleForeground)
+    }
+
+    private fun handleForeground(pkg: String) {
+        val sessionActiveFor =
+            if (sessionTimerCoordinator.isSessionActiveFor(pkg)) setOf(pkg) else emptySet()
         val decision = foregroundHandler.onForegroundPackage(
             packageName = pkg,
             nowMs = clock.now(),
@@ -155,6 +178,7 @@ class BlockedAppAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        if (screenOffRegistered) unregisterReceiver(screenOffReceiver)
         scope.cancel()
         super.onDestroy()
     }
@@ -174,6 +198,47 @@ class BlockedAppAccessibilityService : AccessibilityService() {
                 }
             }
         }
+    }
+
+    private fun startSessionClock() {
+        if (!screenOffRegistered) {
+            ContextCompat.registerReceiver(
+                this,
+                screenOffReceiver,
+                IntentFilter(Intent.ACTION_SCREEN_OFF),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            screenOffRegistered = true
+        }
+        val powerManager = getSystemService(PowerManager::class.java)
+        scope.launch {
+            sessionTimerCoordinator.sessions
+                .map { it.isNotEmpty() }
+                .distinctUntilChanged()
+                .collectLatest { hasSessions ->
+                    while (hasSessions) {
+                        if (powerManager.isInteractive) {
+                            runCatching { reportOnScreenApps() }
+                                .onFailure { Log.w(TAG, "session clock check failed", it) }
+                        } else {
+                            sessionTimerCoordinator.pauseAll()
+                        }
+                        delay(WATCHDOG_INTERVAL_MS)
+                    }
+                }
+        }
+    }
+
+    private fun reportOnScreenApps() {
+        // Split screen and picture-in-picture count as being in the app.
+        val onScreen = windows
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .packageNames()
+        // Mid-transition no window may be readable; the next tick will tell.
+        if (onScreen.isEmpty()) return
+        // A Quick check runs on its own time, not on the session's.
+        sessionTimerCoordinator.setOnScreen(onScreen - quickCheckPasses)
+            .forEach(::handleForeground)
     }
 
     private fun checkVisibleWindows(blocked: Set<String>) {

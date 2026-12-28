@@ -58,7 +58,7 @@ class SessionExpiredOverlayViewModelTest {
         val s = viewModel.state.value
         assertEquals("com.alpha", s.packageName)
         assertEquals(0f, s.progress, 0.001f)
-        assertNull(coordinator.active.value)
+        assertNull(coordinator.sessionFor("com.alpha"))
     }
 
     @Test

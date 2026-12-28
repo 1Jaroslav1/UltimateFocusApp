@@ -59,7 +59,7 @@ class SessionExpiredOverlayViewModel @Inject constructor(
         // Clear the prior session so the picker's pre-check can re-prompt
         // for a fresh commitment without colliding with the now-expired
         // session record.
-        coordinator.endSession()
+        coordinator.endSession(packageName)
         val totalMs = SessionExpiredOverlayActivity.EXTEND_DELAY_MS
         _state.value = SessionExpiredOverlayUiState(
             packageName = packageName,

@@ -69,13 +69,13 @@ class SessionExpiryWatcherTest {
     }
 
     @Test
-    fun exitAndBlock_emitsBlockDurationMatchingSession() = runTest {
+    fun exitAndBlock_emitsBlockLastingTheBreak() = runTest {
         coordinator.startSession("com.alpha", "Alpha", 7, SessionExpiryMode.EXIT_AND_BLOCK)
         watcher.expiryEffects(tickIntervalMs = 1_000L).test {
             clock.current = 1_000L + 7 * 60_000L + 1L
             advanceTimeBy(1_100L)
             val effect = awaitItem() as SessionExpiryEffect.GoHomeAndBlock
-            assertEquals(7, effect.blockDurationMinutes)
+            assertEquals(15, effect.blockDurationMinutes)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -102,13 +102,43 @@ class SessionExpiryWatcherTest {
             assertEquals("com.alpha", awaitItem().packageName)
 
             // Clear and start a new session.
-            coordinator.endSession()
+            coordinator.endSession("com.alpha")
             advanceTimeBy(2_000L)
             clock.current = 200_000L
             coordinator.startSession("com.bravo", "Bravo", 1, SessionExpiryMode.EXIT_APP)
             clock.current = 200_000L + 60_001L
             advanceTimeBy(1_100L)
             assertEquals("com.bravo", awaitItem().packageName)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun pausedSession_expiresOnlyAfterItsOwnMinutes() = runTest {
+        coordinator.startSession("com.alpha", "Alpha", 1, SessionExpiryMode.EXIT_APP)
+        watcher.expiryEffects(tickIntervalMs = 1_000L).test {
+            clock.current += 30_000L
+            coordinator.setOnScreen(emptySet())
+            clock.current += 5 * 60_000L
+            advanceTimeBy(1_100L)
+            expectNoEvents()
+
+            coordinator.setOnScreen(setOf("com.alpha"))
+            clock.current += 30_000L
+            advanceTimeBy(1_100L)
+            assertEquals("com.alpha", awaitItem().packageName)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun leavingInTheLastSecond_stillExpires() = runTest {
+        coordinator.startSession("com.alpha", "Alpha", 1, SessionExpiryMode.EXIT_APP)
+        watcher.expiryEffects(tickIntervalMs = 1_000L).test {
+            clock.current += 60_000L
+            coordinator.setOnScreen(emptySet())
+            advanceTimeBy(1_100L)
+            assertEquals("com.alpha", awaitItem().packageName)
             cancelAndIgnoreRemainingEvents()
         }
     }

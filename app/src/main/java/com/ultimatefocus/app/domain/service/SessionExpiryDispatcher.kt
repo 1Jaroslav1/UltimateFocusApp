@@ -9,9 +9,11 @@
  *    notification only (matches AC: "no forced action").
  *  - LaunchOverlayCountdown — fullscreen "time's up" + countdown before
  *    the Extend button is tappable (Mode 1 — Mindful extension delay).
- *  - GoHomeOnly — close the app, return to home (Mode 2 — Exit app).
- *  - GoHomeAndBlock — close the app + block it for the same minutes the
- *    user just spent inside (Mode 3 — Exit + auto-block).
+ *  - GoHomeOnly — close the app and keep it closed for the session's break
+ *    (Mode 2 — Exit app). Without that, reopening it would hand out new
+ *    minutes at once.
+ *  - GoHomeAndBlock — the same, plus the growing break for the app's
+ *    block-together tags (Mode 3 — Exit + auto-block).
  *  - ShowReminderOnly — toast / notification, no eviction (Mode 4).
  *
  * Covers: ULT-81
@@ -33,6 +35,7 @@ sealed interface SessionExpiryEffect {
     data class GoHomeOnly(
         override val packageName: String,
         override val appLabel: String,
+        val blockDurationMinutes: Int,
     ) : SessionExpiryEffect
 
     data class GoHomeAndBlock(
@@ -62,11 +65,12 @@ object SessionExpiryDispatcher {
         SessionExpiryMode.EXIT_APP -> SessionExpiryEffect.GoHomeOnly(
             packageName = session.packageName,
             appLabel = session.appLabel,
+            blockDurationMinutes = session.breakMinutes,
         )
         SessionExpiryMode.EXIT_AND_BLOCK -> SessionExpiryEffect.GoHomeAndBlock(
             packageName = session.packageName,
             appLabel = session.appLabel,
-            blockDurationMinutes = session.durationMinutes,
+            blockDurationMinutes = session.breakMinutes,
         )
         SessionExpiryMode.ONLY_REMINDER -> SessionExpiryEffect.ShowReminderOnly(
             packageName = session.packageName,

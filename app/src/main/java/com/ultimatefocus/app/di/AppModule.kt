@@ -4,7 +4,7 @@
  * - RepositoryModule: binds AppRepository + UserPreferencesSource + SystemActions
  *                     + BlockedAppRepository + BlockingScheduleRepository
  *                     + TagRepository + BlockedTagRepository + Clock + ZoneIdProvider
- * Database migrates 6 → 7 in place; older versions fall back to
+ * Database migrates 6 → 7 → 8 in place; older versions fall back to
  * fallbackToDestructiveMigration — earlier schema bumps (ULT-20 added blocked_apps, ULT-24 added blocking_schedules,
  * ULT-72/73 added tags + app_tags, ULT-75 added blocked_tags) wipe prior data.
  * Also binds AppUsageStatsRepository (UsageStatsManager-backed) so the
@@ -27,6 +27,7 @@ import com.ultimatefocus.app.data.local.dao.FavoriteDao
 import com.ultimatefocus.app.data.local.dao.QuickCheckDao
 import com.ultimatefocus.app.data.local.dao.SessionTimerAppDao
 import com.ultimatefocus.app.data.local.dao.TagDao
+import com.ultimatefocus.app.data.local.dao.TimedSessionDao
 import com.ultimatefocus.app.data.preferences.UserPreferencesDataStore
 import com.ultimatefocus.app.data.repository.AppRepository
 import com.ultimatefocus.app.data.repository.AppRepositoryImpl
@@ -69,7 +70,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, "minimalist_launcher.db")
-            .addMigrations(AppDatabase.MIGRATION_6_7)
+            .addMigrations(AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8)
             .fallbackToDestructiveMigration(dropAllTables = true)
             .build()
 
@@ -98,6 +99,10 @@ object DatabaseModule {
 
     @Provides
     fun provideQuickCheckDao(database: AppDatabase): QuickCheckDao = database.quickCheckDao()
+
+    @Provides
+    fun provideTimedSessionDao(database: AppDatabase): TimedSessionDao =
+        database.timedSessionDao()
 }
 
 @Module

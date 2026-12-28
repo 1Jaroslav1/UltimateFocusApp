@@ -1,6 +1,6 @@
 /**
  * Pure-logic decision rule behind SessionWarningController. Given the
- * current ActiveSession (or null) and the current wall-clock instant,
+ * an ActiveSession (or null) and the current wall-clock instant,
  * decides whether the 1-minute pre-end warning popup should fire RIGHT
  * NOW. Returns true at most once per session — repeated calls within
  * the same session keep returning false until either the session ends
@@ -19,7 +19,8 @@ import com.ultimatefocus.app.domain.model.ActiveSession
 
 class SessionWarningStateMachine {
 
-    private var lastWarnedKey: WarningKey? = null
+    // A set, because the user can move back and forth between timed apps.
+    private val warned = mutableSetOf<WarningKey>()
 
     private data class WarningKey(val packageName: String, val startedEpochMs: Long)
 
@@ -40,18 +41,16 @@ class SessionWarningStateMachine {
     ): Boolean {
         if (session == null) {
             // Session ended — release the latch so the NEXT session can warn.
-            lastWarnedKey = null
+            warned.clear()
             return false
         }
-        val remaining = session.endsEpochMs - nowMs
+        val remaining = session.remainingMsAt(nowMs)
         if (remaining <= 0L || remaining > thresholdMs) return false
         val key = WarningKey(session.packageName, session.startedEpochMs)
-        if (key == lastWarnedKey) return false
-        lastWarnedKey = key
-        return true
+        return warned.add(key)
     }
 
-    fun reset() { lastWarnedKey = null }
+    fun reset() { warned.clear() }
 
     companion object {
         const val DEFAULT_THRESHOLD_MS: Long = 60_000L

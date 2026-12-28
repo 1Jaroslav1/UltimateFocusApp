@@ -298,8 +298,13 @@ class AppRepositoryImpl @Inject constructor(
             }
         }
 
+        // Saved sessions must be loaded first, or a launch right after a
+        // restart would hand out new minutes.
+        sessionTimerCoordinator.awaitRestored()
+        val hasPass = quickCheckRepository.hasActivePass(appInfo.packageName)
+
         // Not blocked. Session-timer pre-check (ULT-78): if the package has
-        // the in-app reminder enabled and there is no session in progress,
+        // the in-app reminder enabled and has no session with minutes left,
         // route the user to the duration picker instead of launching. The
         // picker calls launchApp again after the session is started;
         // isSessionActiveFor short-circuits this branch on that second
@@ -307,7 +312,7 @@ class AppRepositoryImpl @Inject constructor(
         // it skips the picker too.
         if (
             !sessionTimerCoordinator.isSessionActiveFor(appInfo.packageName) &&
-            !quickCheckRepository.hasActivePass(appInfo.packageName) &&
+            !hasPass &&
             sessionTimerRepository.isReminderActiveFor(appInfo.packageName)
         ) {
             // Read the freshest default mode here (suspending into DataStore)
@@ -326,6 +331,12 @@ class AppRepositoryImpl @Inject constructor(
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
         }
         context.startActivity(intent)
+        // Resumes this app's clock and pauses the others at once; without the
+        // accessibility service this is the only signal. A Quick check runs on
+        // its own time.
+        sessionTimerCoordinator.setOnScreen(
+            if (hasPass) emptySet() else setOf(appInfo.packageName),
+        )
         return LaunchResult.Launched
     }
 

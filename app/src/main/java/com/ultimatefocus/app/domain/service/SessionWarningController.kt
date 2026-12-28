@@ -18,8 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.mapNotNull
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.transform
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.time.Duration.Companion.milliseconds
@@ -43,25 +42,22 @@ class SessionWarningController @Inject constructor(
         thresholdMs: Long = SessionWarningStateMachine.DEFAULT_THRESHOLD_MS,
     ): Flow<SessionWarningEvent> {
         val ticker = ticker(tickIntervalMs)
-        return combine(coordinator.active, ticker) { session, _ -> session }
-            .mapNotNull { session -> emitIfShouldWarn(session, thresholdMs) }
-            // Reset the latch when the active session goes back to null so
-            // the next session is eligible for its own warning. We do this
-            // by tapping into the same flow with onEach.
-            .onEach { /* event already gated by the state machine */ }
+        return combine(coordinator.sessions, ticker) { sessions, _ -> sessions }
+            .transform { sessions ->
+                // Paused sessions stay quiet: their app is not on screen.
+                sessions.values.filter { it.isRunning }
+                    .mapNotNull { warningFor(it, thresholdMs) }
+                    .forEach { emit(it) }
+            }
     }
 
-    private fun emitIfShouldWarn(
-        session: ActiveSession?,
-        thresholdMs: Long,
-    ): SessionWarningEvent? {
+    private fun warningFor(session: ActiveSession, thresholdMs: Long): SessionWarningEvent? {
         val now = clock.now()
-        val shouldWarn = stateMachine.shouldWarn(session, now, thresholdMs)
-        if (!shouldWarn || session == null) return null
+        if (!stateMachine.shouldWarn(session, now, thresholdMs)) return null
         return SessionWarningEvent(
             packageName = session.packageName,
             appLabel = session.appLabel,
-            remainingMs = (session.endsEpochMs - now).coerceAtLeast(0L),
+            remainingMs = session.remainingMsAt(now),
         )
     }
 

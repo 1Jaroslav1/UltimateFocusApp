@@ -8,21 +8,19 @@
  *    is allowed even on API 29+. If the second launch is still rejected
  *    on some OEM the user lands on the home screen and re-tap will
  *    correctly re-trigger the picker (the session was already cleared).
- *  - GoHomeOnly             → SystemActions.goHome().
- *  - GoHomeAndBlock         → SystemActions.goHome() + BlockedAppRepository
- *                             .blockForMillis() with the original session
- *                             duration label. Closes the loop into the
- *                             existing manual-block pipeline. Also starts a
+ *                             If the user has already left the app, the
+ *                             session just ends: no jump to home, no overlay.
+ *  - GoHomeOnly             → SystemActions.goHome() (only if the app is
+ *                             still on screen) + a block for the break.
+ *  - GoHomeAndBlock         → as GoHomeOnly. Also starts a
  *                             growing break for the app's block-together
  *                             tags (CategoryBreaks).
  *  - ShowReminderOnly       → Toast at expiry, then a recurring 5-minute
  *                             reminder loop showing accumulated time
  *                             ("You spent N min in <App>") until the user
- *                             starts a different session for any package
- *                             (or the process dies). The session record
- *                             is intentionally NOT cleared here — the
- *                             loop watches `coordinator.active` to know
- *                             when the user has moved on.
+ *                             leaves the app or starts a new session for it
+ *                             (or the process dies). The session record is
+ *                             kept until then, so the loop can tell.
  *
  * Started from UltimateFocusApp.onCreate so dispatch is process-lifetime
  * — independent of whether the AccessibilityService is currently
@@ -84,8 +82,13 @@ class SessionExpiryRunner @Inject constructor(
     }
 
     private suspend fun dispatchExpiryEffect(effect: SessionExpiryEffect) {
+        val session = coordinator.sessionFor(effect.packageName) ?: return
         when (effect) {
             is SessionExpiryEffect.LaunchOverlayCountdown -> {
+                if (!session.isRunning) {
+                    coordinator.endSession(effect.packageName)
+                    return
+                }
                 // Bring the launcher foreground via the HOME intent (which
                 // is one of the few startActivity calls allowed from a
                 // background app context) so the next startActivity for
@@ -102,51 +105,49 @@ class SessionExpiryRunner @Inject constructor(
                 // coordinator state alone here.
             }
             is SessionExpiryEffect.GoHomeOnly -> {
-                systemActions.goHome()
-                coordinator.endSession()
+                if (session.isRunning) systemActions.goHome()
+                blockApp(effect.packageName, effect.blockDurationMinutes)
+                coordinator.endSession(effect.packageName)
             }
             is SessionExpiryEffect.GoHomeAndBlock -> {
-                systemActions.goHome()
-                // The real start, not now − duration: expiry can fire late when
-                // the phone slept through it.
-                val startedEpochMs = coordinator.active.value
-                    ?.takeIf { it.packageName == effect.packageName }
-                    ?.startedEpochMs
-                    ?: (clock.now() - effect.blockDurationMinutes * 60_000L)
+                if (session.isRunning) systemActions.goHome()
                 val breakMinutes = categoryBreaks.startFor(
                     packageName = effect.packageName,
-                    sessionStartedEpochMs = startedEpochMs,
+                    sessionStartedEpochMs = session.startedEpochMs,
                 )
                 // The app itself stays blocked for whichever is longer, so its
                 // reminder never promises an earlier end than the category's.
-                val appMinutes = maxOf(effect.blockDurationMinutes, breakMinutes ?: 0)
-                blockedAppRepository.blockForMillis(
-                    packageName = effect.packageName,
-                    durationMillis = appMinutes * 60_000L,
-                    label = "${appMinutes}m",
+                blockApp(
+                    effect.packageName,
+                    maxOf(effect.blockDurationMinutes, breakMinutes ?: 0),
                 )
-                coordinator.endSession()
+                coordinator.endSession(effect.packageName)
             }
             is SessionExpiryEffect.ShowReminderOnly -> {
-                // Snapshot the session at expiry. We deliberately do NOT
-                // call endSession() — the repeating loop checks
-                // coordinator.active to know when the user has moved on
-                // (started a different session for any package), at which
-                // point the loop ends and the residual session record is
-                // cleaned up.
-                val expiredSession = coordinator.active.value ?: return
+                if (!session.isRunning) {
+                    coordinator.endSession(effect.packageName)
+                    return
+                }
                 val target = effect.appLabel.ifBlank { "this app" }
                 showSpentToast(target, effect.minutesSpent)
-                runRepeatingReminder(expiredSession, target)
+                // Ends the session itself once the user has moved on.
+                runRepeatingReminder(session, target)
             }
         }
     }
 
+    private suspend fun blockApp(packageName: String, minutes: Int) {
+        blockedAppRepository.blockForMillis(
+            packageName = packageName,
+            durationMillis = minutes * 60_000L,
+            label = "${minutes}m",
+        )
+    }
+
     /**
      * Fires a "You spent N min in <App>" toast every REMINDER_REPEAT_MS,
-     * with N being cumulative wall-clock minutes since the original
-     * session start. Stops on:
-     *  - the user starting a different session (any package), OR
+     * with N being the minutes the app was on screen. Stops on:
+     *  - the user having left the app or started a new session for it, OR
      *  - hitting MAX_REPEAT_TICKS (capped so a forgotten session in a
      *    backgrounded launcher does not fire toasts indefinitely).
      *
@@ -160,23 +161,15 @@ class SessionExpiryRunner @Inject constructor(
         var ticks = 0
         while (ticks < MAX_REPEAT_TICKS) {
             delay(REMINDER_REPEAT_MS)
-            val current = coordinator.active.value
-            if (current?.startedEpochMs != expiredSession.startedEpochMs) {
-                // Different (or no) session — user moved on.
-                return
-            }
+            val current = coordinator.sessionFor(expiredSession.packageName)
+            // A new (or no) session: this one is already gone.
+            if (current?.startedEpochMs != expiredSession.startedEpochMs) return
+            if (!current.isRunning) break
             ticks++
-            val cumulativeMinutes =
-                ((System.currentTimeMillis() - expiredSession.startedEpochMs) / 60_000L)
-                    .toInt()
-                    .coerceAtLeast(expiredSession.durationMinutes)
-            showSpentToast(targetLabel, cumulativeMinutes)
+            showSpentToast(targetLabel, (current.usedMsAt(clock.now()) / 60_000L).toInt())
         }
-        // Hit the cap — clear the residual session so subsequent launches
-        // re-prompt the picker.
-        if (coordinator.active.value?.startedEpochMs == expiredSession.startedEpochMs) {
-            coordinator.endSession()
-        }
+        // Left the app or hit the cap: the next launch asks for minutes again.
+        coordinator.endSession(expiredSession.packageName)
     }
 
     private fun showSpentToast(targetLabel: String, minutes: Int) {

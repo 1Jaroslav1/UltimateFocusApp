@@ -95,7 +95,7 @@ class SessionWarningControllerTest {
             assertEquals("com.alpha", awaitItem().packageName)
 
             // First session ends.
-            coordinator.endSession()
+            coordinator.endSession("com.alpha")
             advanceTimeBy(2_000L)
 
             // Second session starts.

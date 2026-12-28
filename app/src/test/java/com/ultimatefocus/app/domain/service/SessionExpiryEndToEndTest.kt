@@ -5,12 +5,12 @@
  * BlockedAppRepository).
  *
  * Confirms the AC for Mode 3 (EXIT_AND_BLOCK): when the timer hits zero
- * the user is sent home AND the package gets a manual block for the same
- * minutes the user just spent — the same blocking pipeline that
+ * the user is sent home AND the package gets a manual block for the break
+ * (as long as the session, at least 15 minutes) — the same blocking pipeline that
  * BlockedAppAccessibilityService already enforces, so the very next
  * launch attempt gets gated by the existing reminder screen.
  *
- * Also verifies Mode 2 (EXIT_APP) goHome path and Mode 4 (ONLY_REMINDER)
+ * Also verifies Mode 2 (EXIT_APP) does the same, and Mode 4 (ONLY_REMINDER)
  * leaves both side effects untouched.
  *
  * Covers: ULT-81
@@ -61,7 +61,7 @@ class SessionExpiryEndToEndTest {
     fun tearDown() { Dispatchers.resetMain() }
 
     @Test
-    fun exitAndBlock_goesHomeAndBlocksForSessionDuration() = runTest {
+    fun exitAndBlock_goesHomeAndBlocksForTheBreak() = runTest {
         coordinator.startSession("com.alpha", "Alpha", 5, SessionExpiryMode.EXIT_AND_BLOCK)
         val job = launch {
             watcher.expiryEffects(tickIntervalMs = 1_000L).collect { effect ->
@@ -75,14 +75,14 @@ class SessionExpiryEndToEndTest {
         assertEquals(1, systemActions.goHomeCalls)
         val block = blockedAppRepository.getBlock("com.alpha")
         assertNotNull(block)
-        // Block runs from now → now + 5 minutes.
-        assertEquals(clock.current + 5 * 60_000L, block!!.blockedUntilEpochMs)
+        // Block runs from now → now + 15 minutes (the minimum).
+        assertEquals(clock.current + 15 * 60_000L, block!!.blockedUntilEpochMs)
         assertTrue(blockedAppRepository.isBlocked("com.alpha"))
         job.cancel()
     }
 
     @Test
-    fun exitAppMode_goesHomeWithoutBlocking() = runTest {
+    fun exitAppMode_goesHomeAndBlocksForTheBreak() = runTest {
         coordinator.startSession("com.alpha", "Alpha", 1, SessionExpiryMode.EXIT_APP)
         val job = launch {
             watcher.expiryEffects(tickIntervalMs = 1_000L).collect { effect ->
@@ -94,7 +94,10 @@ class SessionExpiryEndToEndTest {
         advanceUntilIdle()
 
         assertEquals(1, systemActions.goHomeCalls)
-        assertTrue(blockedAppRepository.blockedPackages.isEmpty())
+        assertEquals(
+            clock.current + 15 * 60_000L,
+            blockedAppRepository.getBlock("com.alpha")!!.blockedUntilEpochMs,
+        )
         job.cancel()
     }
 
@@ -118,7 +121,14 @@ class SessionExpiryEndToEndTest {
     /** Mirrors the side-effect dispatch in BlockedAppAccessibilityService. */
     private suspend fun handle(effect: SessionExpiryEffect) {
         when (effect) {
-            is SessionExpiryEffect.GoHomeOnly -> systemActions.goHome()
+            is SessionExpiryEffect.GoHomeOnly -> {
+                systemActions.goHome()
+                blockedAppRepository.blockForMillis(
+                    packageName = effect.packageName,
+                    durationMillis = effect.blockDurationMinutes.toLong() * 60_000L,
+                    label = "${effect.blockDurationMinutes}m",
+                )
+            }
             is SessionExpiryEffect.GoHomeAndBlock -> {
                 systemActions.goHome()
                 blockedAppRepository.blockForMillis(
